@@ -1,2 +1,7 @@
 build/
 __pycache__/
+.Xil/
+*.jou
+*.log
+mb/vivado/
+mb/sw/workspace/

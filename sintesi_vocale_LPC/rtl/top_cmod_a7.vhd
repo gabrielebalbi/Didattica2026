@@ -27,6 +27,9 @@ architecture rtl of top_cmod_a7 is
   signal avvio      : unsigned(23 downto 0) := (others => '0');   -- ~1,4 s dopo l'accensione
   signal busy       : std_logic;
   signal campione   : signed(15 downto 0);
+  signal cmd        : std_logic_vector(47 downto 0);
+  signal cmd_valido : std_logic;
+  signal cmd_preso  : std_logic;
 begin
   process (clk)
   begin
@@ -44,9 +47,14 @@ begin
   end process;
   rst <= b0_s(1);
 
+  -- la frase fissa in ROM diventa uno stream di comandi allofonici
+  src : entity work.frase_rom
+    port map (clk => clk, rst => rst, start => start, cmd => cmd,
+              cmd_valido => cmd_valido, cmd_preso => cmd_preso);
+
   synth : entity work.lpc_synth
-    port map (clk => clk, rst => rst, start => start, busy => busy,
-              campione => campione, valido => open);
+    port map (clk => clk, rst => rst, cmd => cmd, cmd_valido => cmd_valido,
+              cmd_preso => cmd_preso, busy => busy, campione => campione, valido => open);
 
   mod_pdm : entity work.pdm
     port map (clk => clk, campione => campione, uscita => audio);

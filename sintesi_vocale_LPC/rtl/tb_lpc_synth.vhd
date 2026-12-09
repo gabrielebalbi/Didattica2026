@@ -16,13 +16,20 @@ architecture sim of tb_lpc_synth is
   signal clk : std_logic := '0';
   signal rst : std_logic := '1';
   signal start, busy, valido : std_logic := '0';
+  signal cmd : std_logic_vector(47 downto 0);
+  signal cmd_valido, cmd_preso : std_logic;
   signal campione : signed(15 downto 0);
   signal fine : boolean := false;
 begin
+  -- la frase arriva come stream di comandi dalla ROM FRASE
+  src : entity work.frase_rom
+    port map (clk => clk, rst => rst, start => start, cmd => cmd,
+              cmd_valido => cmd_valido, cmd_preso => cmd_preso);
+
   dut : entity work.lpc_synth
     generic map (CYC_PER_SAMPLE => 64)
-    port map (clk => clk, rst => rst, start => start, busy => busy,
-              campione => campione, valido => valido);
+    port map (clk => clk, rst => rst, cmd => cmd, cmd_valido => cmd_valido,
+              cmd_preso => cmd_preso, busy => busy, campione => campione, valido => valido);
 
   clk <= not clk after 41.667 ns when not fine;
 

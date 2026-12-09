@@ -1,7 +1,10 @@
 -- lpc_synth.vhd
--- Sintetizzatore vocale LPC allofonico: legge la frase (sequenza di varianti allofoniche)
--- dalla ROM, ricostruisce i frame LPC dalla tabella e genera un campione a 16 bit ogni
+-- Sintetizzatore vocale LPC allofonico: riceve la frase come stream di comandi allofonici
+-- (da frase_rom nella versione RTL, dalla FIFO della periferica AXI con il MicroBlaze),
+-- ricostruisce i frame LPC dalla tabella e genera un campione a 16 bit ogni
 -- CYC_PER_SAMPLE cicli (12 MHz / 1500 = 8 kHz).
+-- Comando: id 8 | n frame 8 | passo Q8 16 | periodo Q8 16  (id 255 = pausa).
+-- Parte da solo quando arriva un comando; tace quando lo stream si esaurisce a fine voce.
 -- Aritmetica intera identica al modello bit-true tools/modello_fisso.py.
 --
 -- Per campione (n = 0..79 nel frame da 10 ms, frac = n*819 ~ n/80 in Q16):
@@ -24,7 +27,9 @@ entity lpc_synth is
   port (
     clk      : in  std_logic;
     rst      : in  std_logic;                -- sincrono, attivo alto
-    start    : in  std_logic;                -- impulso: pronuncia la frase
+    cmd        : in  std_logic_vector(47 downto 0);  -- comando allofonico
+    cmd_valido : in  std_logic;                      -- c'e' un comando da leggere
+    cmd_preso  : out std_logic;                      -- impulso: comando letto
     busy     : out std_logic;                -- '1' mentre parla
     campione : out signed(15 downto 0);      -- ultimo campione (tenuto)
     valido   : out std_logic                 -- impulso a ogni nuovo campione
@@ -49,7 +54,6 @@ architecture rtl of lpc_synth is
   signal st : stato_t := IDLE;
 
   -- voce di frase corrente
-  signal vi     : integer range 0 to N_VOCI := 0;
   signal vid    : unsigned(7 downto 0) := (others => '0');
   signal nfr    : unsigned(7 downto 0) := (others => '0');
   signal passo  : unsigned(15 downto 0) := (others => '0');
@@ -123,22 +127,24 @@ begin
   begin
     if rising_edge(clk) then
       valido <= '0';
+      cmd_preso <= '0';
       if rst = '1' then
         st <= IDLE; parla <= '0';
         campione <= (others => '0');
       else
         case st is
-          when IDLE =>
-            if start = '1' then
-              vi <= 0; parla <= '1';
+          when IDLE =>                              -- il primo comando avvia la frase
+            if cmd_valido = '1' then
+              parla <= '1';
               kp <= (others => (others => '0')); gp <= (others => '0');
               b <= (others => (others => '0')); d <= (others => '0');
               fase <= (others => '0'); lfsr <= x"ACE1";
               st <= VOCE;
             end if;
 
-          when VOCE =>                              -- carica la voce di frase vi
-            fw := FRASE(vi);
+          when VOCE =>                              -- legge il comando corrente
+            fw := cmd;
+            cmd_preso <= '1';
             vid <= unsigned(fw(47 downto 40)); nfr <= unsigned(fw(39 downto 32));
             passo <= unsigned(fw(31 downto 16)); per <= unsigned(fw(15 downto 0));
             j <= (others => '0');
@@ -246,8 +252,7 @@ begin
               if j + 1 /= nfr then
                 j <= j + 1;
                 st <= INDIRIZZO;
-              elsif vi + 1 /= N_VOCI then
-                vi <= vi + 1;
+              elsif cmd_valido = '1' then
                 st <= VOCE;
               else
                 parla <= '0';

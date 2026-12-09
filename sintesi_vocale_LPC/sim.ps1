@@ -11,7 +11,7 @@ if (-not (Test-Path $rif)) { $rif = "$src\riferimento\riferimento.txt" }
 Copy-Item $rif $out -Force
 Push-Location $out
 try {
-  & "$bin\xvhdl.bat" "$src\rtl\lpc_rom_pkg.vhd" "$src\rtl\lpc_synth.vhd" "$src\rtl\tb_lpc_synth.vhd"
+  & "$bin\xvhdl.bat" "$src\rtl\lpc_rom_pkg.vhd" "$src\rtl\lpc_synth.vhd" "$src\rtl\frase_rom.vhd" "$src\rtl\tb_lpc_synth.vhd"
   if ($LASTEXITCODE) { throw "xvhdl fallito" }
   & "$bin\xelab.bat" tb_lpc_synth -s sim_tb -timescale 1ns/1ps
   if ($LASTEXITCODE) { throw "xelab fallito" }

@@ -7,6 +7,12 @@ All'accensione (e a ogni pressione di BTN1) dice:
 
 L'audio esce in **PDM** su un pin del Cmod e pilota un modulo amplificatore **LM386**.
 
+Due versioni:
+- **RTL puro** (radice della cartella): la frase è in ROM, BTN1 la fa ripetere.
+- **MicroBlaze** (cartella [`mb/`](#versione-microblaze-mb)): il testo scritto sulla UART, comprese
+  le risposte digitate dall'utente, viene convertito in allofoni in C e pronunciato dal
+  sintetizzatore, che diventa una periferica AXI.
+
 ## Come funziona
 
 Modello **sorgente-filtro** della voce, lo stesso dei vecchi chip parlanti:
@@ -25,6 +31,9 @@ Modello **sorgente-filtro** della voce, lo stesso dei vecchi chip parlanti:
 - **Frase**: sequenza di allofoni con durata (accento = ×1,5) e pitch (declinazione 250→200 Hz,
   risalita finale perché è una domanda).
 - **`lpc_synth.vhd`**: macchina a stati seriale, un campione ogni 1500 clock (12 MHz / 8 kHz);
+  riceve gli allofoni come comandi da 48 bit (id variante, numero di frame, passo, periodo di
+  pitch) con handshake valido/preso: nella versione RTL li fornisce `frase_rom.vhd`, nella
+  versione MicroBlaze una FIFO scritta dal processore;
   interpola i parametri tra un frame e l'altro, genera impulsi e rumore, filtra nel traliccio
   (stabile anche interpolando i coefficienti) e de-enfatizza. Usa ~35 clock su 1500.
 - **`pdm.vhd`**: modulatore sigma-delta del primo ordine a 12 MHz: il rumore di quantizzazione
@@ -32,7 +41,7 @@ Modello **sorgente-filtro** della voce, lo stesso dei vecchi chip parlanti:
 - **Bit-true**: l'aritmetica intera del VHDL è identica al modello Python `tools/modello_fisso.py`;
   il testbench confronta tutti i 32000 campioni della frase.
 
-Risorse: 763 LUT, 664 FF, 11 BRAM, 9 DSP; timing chiuso con WNS +64 ns.
+Risorse: 773 LUT, 666 FF, 11 BRAM; timing chiuso con WNS +65 ns.
 
 ## Collegamenti
 
@@ -53,6 +62,7 @@ che un buzzer.
 | File | Contenuto |
 |---|---|
 | `rtl/lpc_synth.vhd` | sintetizzatore LPC (macchina a stati + datapath) |
+| `rtl/frase_rom.vhd` | presenta al sintetizzatore, uno alla volta, i comandi della frase in ROM |
 | `rtl/pdm.vhd` | modulatore sigma-delta a 1 bit |
 | `rtl/top_cmod_a7.vhd` | top: pulsanti sincronizzati, avvio automatico, LED |
 | `rtl/lpc_rom_pkg.vhd` | **generato**: tabella allofonica, indice, frase, LUT (non modificare a mano) |
@@ -60,7 +70,7 @@ che un buzzer.
 | `riferimento/riferimento.txt` | campioni attesi dal modello bit-true (per il testbench) |
 | `cmod_a7.xdc`, `build.tcl`, `sim.ps1`, `program.tcl` | vincoli, bitstream, simulazione, programmazione JTAG |
 | `tools/lpc.py` | analisi LPC, costruzione della tabella, sintesi in virgola mobile |
-| `tools/modello_fisso.py` | modello bit-true e generatore di `lpc_rom_pkg.vhd` e del riferimento |
+| `tools/modello_fisso.py` | modello bit-true; genera `lpc_rom_pkg.vhd`, il riferimento, la tabella C `mb/sw/src/allofoni_tab.c` e `mb/sw/test/atteso_c00.h` |
 | `tools/elsa_fonemi.ps1`, `tools/corpus.txt` | cattura di audio e fonemi dalla voce di Windows |
 | `tools/frase.py`, `giro_allofoni.py`, `valuta.py`, … | ascolto, diagnosi, valutazione (MFCC + DTW) |
 | `tools/registra.ps1`, `confronta_mic.py`, `valuta_mic.py` | verifica col microfono del laptop |
@@ -85,7 +95,91 @@ python tools\modello_fisso.py build\elsa rtl build\fisso "b w ɔ n dʒ o' ɾ n o
 
 Gli audio della voce di Windows non sono nel repo: si rigenerano con lo script.
 
-## Prossimo passo
+## Versione MicroBlaze (`mb/`)
 
-Versione con **MicroBlaze**: il testo scritto sulla UART (e le risposte digitate dall'utente)
-viene convertito in allofoni in C e pronunciato dal sintetizzatore, che diventa una periferica AXI.
+Il Cmod dialoga sul terminale seriale e **dice tutto ciò che scrive e tutto ciò che legge**:
+
+```
+--- Sintesi vocale LPC su Cmod A7-35T (MicroBlaze) ---
+Benvenuti nel laboratorio di BETIF!
+Ciao, come ti chiami?
+Marco
+Piacere di conoscerti Marco
+```
+
+### Hardware
+
+Block design `sistema`, aperto nella GUI di Vivado:
+- **Clock e processore:** clock wizard da 12 a 50 MHz; **MicroBlaze** con 32 KB di memoria
+  locale e cache da 8 KB.
+- **Memoria:** **SRAM esterna da 512 KB** tramite `axi_emc` a `0x6000_0000`, come in
+  `CMOD_A35t_emc_uart_iic_spi`. Il programma sta tutto in SRAM, quindi non ci sono limiti
+  pratici di dimensione.
+- **Periferiche standard:** UARTlite a 115200; GPIO con LED0 = sta parlando, LED1 = programma
+  attivo, BTN1 in ingresso.
+- **Sintetizzatore:** **`lpc_axi`**, periferica AXI4-Lite scritta in VHDL e inserita come module
+  reference. Contiene il sintetizzatore, una FIFO da 256 comandi, il guadagno digitale e il PDM.
+
+| Registro | Accesso | Contenuto |
+|---|---|---|
+| `0x0` CMD_LO | W | passo Q8 (31..16), periodo di pitch Q8 (15..0) |
+| `0x4` CMD_HI | W | id variante (15..8, 255 = pausa), numero di frame (7..0). La scrittura accoda il comando |
+| `0x8` STATO | R | bit 0 = occupato, 1 = FIFO piena, 2 = FIFO vuota, 24..16 = posti liberi, 29..28 = guadagno |
+| `0xC` CTRL | W | bit 0 = stop (svuota la FIFO e zittisce). Bit 15 = 1 imposta il guadagno ai bit 9..8: 0..3 = ×1, ×2, ×4, ×8, saturato |
+
+Risorse: 6132 LUT (29%), 25 BRAM. Timing a 50 MHz chiuso con WNS +3,7 ns.
+
+### Collegamenti
+
+- **Con l'LM386:** come nella versione RTL, pio26 tramite un condensatore in serie.
+- **Con un buzzer passivo:** tra **pio26 e pio27**. Su pio27 c'è il PDM invertito, quindi il
+  buzzer vede il doppio dell'escursione (+6 dB). Si può anche collegare tra pio26 e GND.
+
+### Software (`mb/sw/src`)
+
+La catena dal testo all'audio è in C puro, testabile anche sul PC:
+
+| File | Contenuto |
+|---|---|
+| `testo.c` | normalizzazione: UTF-8/Latin-1, apostrofi, numeri in lettere, sigle compitate |
+| `accento.c`, `pronuncia.c` | accento (lessico, parole funzionali, regole) e regole di pronuncia dell'italiano |
+| `contesto.c` | scelta della variante di contesto di ogni allofono |
+| `prosodia.c` | durate e pitch, comprese le domande, con le stesse formule del modello Python |
+| `riga.c` | lettura della riga digitata, con eco e backspace anche su caratteri UTF-8 |
+| `allofoni_tab.c` | **generato**: etichette, id e durate delle 204 voci della tabella |
+| `lpc_drv.c`, `voce.c` | driver della periferica e funzioni per gli esercizi |
+| `main.c` | la demo |
+
+Funzioni per gli esercizi (`voce.h`):
+
+```c
+parla_e_scrivi("Ciao, come ti chiami?\r\n");          // scrive sulla UART e lo dice
+leggi_riga(nome, 64);                                  // legge cio' che l'utente digita e lo dice
+parla_e_scrivi("Piacere di conoscerti %s\r\n", nome); // printf completo
+scrivi("...");  parla("...");                          // solo UART / solo voce
+aspetta_silenzio();  volume(0..3);
+```
+
+Una parola tutta maiuscola, di almeno due lettere, viene letta come sigla, lettera per lettera
+(CPU → "ci pi u"). Per farla leggere come parola si chiama `parla()` con la grafia voluta: in
+`main.c`, BETIF viene detto "Bètif".
+
+### Uso
+
+```powershell
+cd mb
+powershell -File sim_axi.ps1         # testbench della periferica: TEST SUPERATO lpc_axi
+powershell -File sw\test\test.ps1    # test C sul PC: TEST C SUPERATI
+C:\XVITIS\Vivado\2020.2\bin\vivado.bat -mode batch -source crea_progetto.tcl   # vivado\sintesi_vocale_mb.xpr
+C:\XVITIS\Vivado\2020.2\bin\vivado.bat -mode batch -source build.tcl          # build\sistema.bit + sistema.xsa
+C:\XVITIS\Vitis\2020.2\bin\xsct.bat sw\crea_sw.tcl     # workspace Vitis (sw\workspace) e voce.elf
+C:\XVITIS\Vitis\2020.2\bin\xsct.bat program.tcl         # bitstream + ELF via JTAG, poi parte
+powershell -File sw\seriale.ps1     # prova automatica dalla seriale (chiudere prima il terminale)
+```
+
+- **Terminale:** 115200 8N1. Va aperto **prima** di `program.tcl`, altrimenti BTN0 (reset)
+  fa ripartire il programma.
+- **Vitis:** il workspace si apre anche nell'IDE; i sorgenti sono collegati, non copiati.
+- **Caricamento:** il programma sta nella SRAM esterna, quindi si carica via JTAG e non si avvia
+  da solo dalla flash.
+- **Board file:** quelli del Cmod A7, per la SRAM, sono in `mb/board_files`.

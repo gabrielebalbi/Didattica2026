@@ -3,7 +3,7 @@
 set here [file dirname [file normalize [info script]]]
 set out  $here/build
 file mkdir $out
-read_vhdl [list $here/rtl/lpc_rom_pkg.vhd $here/rtl/lpc_synth.vhd $here/rtl/pdm.vhd $here/rtl/top_cmod_a7.vhd]
+read_vhdl [list $here/rtl/lpc_rom_pkg.vhd $here/rtl/lpc_synth.vhd $here/rtl/frase_rom.vhd $here/rtl/pdm.vhd $here/rtl/top_cmod_a7.vhd]
 read_xdc  $here/cmod_a7.xdc
 synth_design -top top_cmod_a7 -part xc7a35tcpg236-1
 opt_design

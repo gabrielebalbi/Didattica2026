@@ -141,6 +141,28 @@ def scrivi_vhdl(path, ids, frames, indice, voci, var, sh_e, sh_o):
         f.write(",\n".join(f"    {slv(v, 8)}" for v in SQRT_LUT) + "\n  );\nend package;\n")
 
 
+def scrivi_c(dir_src, dir_test, ids, indice, voci, testo, domanda):
+    """File C per il MicroBlaze: tabella delle varianti (etichetta, id, n frame) e,
+    per i test su PC, i token e i comandi attesi della frase obiettivo."""
+    os.makedirs(dir_src, exist_ok=True); os.makedirs(dir_test, exist_ok=True)
+    with open(os.path.join(dir_src, "allofoni_tab.c"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("/* allofoni_tab.c - GENERATO da tools/modello_fisso.py: non modificare a mano.\n"
+                " * Varianti allofoniche della tabella LPC: etichetta (UTF-8), id (= indice IDX\n"
+                " * nella ROM della periferica), numero di frame da 10 ms. */\n")
+        f.write('#include "voce_testo.h"\n\nconst allofono_t ALLOFONI[] = {\n')
+        for i, lab in enumerate(ids):
+            f.write(f'  {{"{lab}", {i}, {indice[i][1]}}},\n')
+        f.write(f"}};\nconst int N_ALLOFONI_TAB = {len(ids)};\n")
+    with open(os.path.join(dir_test, "atteso_c00.h"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("/* atteso_c00.h - GENERATO da tools/modello_fisso.py: token e comandi attesi\n"
+                " * per la frase obiettivo (riferimento dei test C su PC). */\n")
+        f.write(f'static const char *ATTESO_TOK = "{" ".join(testo.split())}";\n')
+        f.write(f"static const int ATTESO_DOMANDA = {1 if domanda else 0};\n")
+        f.write("static const lpc_cmd_t ATTESO_CMD[] = {\n")
+        f.write("".join(f"  {{{v}, {n}, {p}, {r}}},\n" for v, n, p, r in voci))
+        f.write(f"}};\nstatic const int N_ATTESO = {len(voci)};\n")
+
+
 if __name__ == "__main__":
     src, rtl, out = sys.argv[1:4]
     testo = sys.argv[4]
@@ -174,6 +196,9 @@ if __name__ == "__main__":
           f"campioni: {len(y)} ({len(y) / 8000:.2f} s)")
     assert len(frames) < 2048 and max(L for _, L in indice) < 32 and Gmax < 65536
     scrivi_vhdl(os.path.join(rtl, "lpc_rom_pkg.vhd"), ids, frames, indice, voci, var, sh_e, sh_o)
+    radice = os.path.dirname(os.path.abspath(rtl))
+    scrivi_c(os.path.join(radice, "mb", "sw", "src"), os.path.join(radice, "mb", "sw", "test"),
+             ids, indice, voci, testo, domanda)
     with open(os.path.join(out, "riferimento.txt"), "w") as f:
         f.write("\n".join(str(v) for v in y) + "\n")
     lpc.scrivi_wav(os.path.join(out, "frase_fisso.wav"), np.array(y, dtype=float))
