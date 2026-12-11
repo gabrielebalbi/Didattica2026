@@ -34,7 +34,6 @@ create_bd_port -dir I usb_uart_rxd
 create_bd_port -dir O -from 1 -to 0 led
 create_bd_port -dir I -from 0 -to 0 btn1
 create_bd_port -dir O audio
-create_bd_port -dir O audio_n
 
 # clock: 12 MHz del quarzo -> 50 MHz di sistema
 create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz clk_wiz_0
@@ -75,7 +74,6 @@ connect_bd_net [get_bd_ports btn1] [get_bd_pins axi_gpio_0/gpio2_io_i]
 create_bd_cell -type module -reference lpc_axi lpc_axi_0
 set_property CONFIG.CYC_PER_SAMPLE 6250 [get_bd_cells lpc_axi_0]
 connect_bd_net [get_bd_ports audio] [get_bd_pins lpc_axi_0/audio]
-connect_bd_net [get_bd_ports audio_n] [get_bd_pins lpc_axi_0/audio_n]
 
 # SRAM esterna 512 KB x 8 bit (cellular_ram del board file, tempi dal preset della scheda)
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_emc axi_emc_0

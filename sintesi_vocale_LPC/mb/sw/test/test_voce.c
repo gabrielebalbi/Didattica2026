@@ -161,6 +161,17 @@ static void test_comandi(void)
         for (i = 0; i < n; i++) if (c[i].id == p->id) break;
         CONTROLLA(i < n && c[i].nfr == 2 * p->nfr);
     }
+    {   /* c dolce: chiusura tʃ seguita dal fruscio di ʃ letto in 0,4 della sua durata */
+        const allofono_t *tc = variante("tʃ", "_", "ʃ"), *sh = variante("ʃ", "tʃ", "a");
+        const allofono_t *sho = variante("ʃ", "tʃː", "o");
+        long nsh = arrotonda(sh->nfr * 0.4), nsho = arrotonda(sho->nfr * 0.4);
+        n = testo_in_comandi("ciao", c, 512);
+        CONTROLLA(n == 6 && c[1].id == tc->id && c[2].id == sh->id && c[2].nfr == nsh &&
+                  c[2].passo == (sh->nfr * 256) / nsh && c[2].per == c[1].per);
+        n = testo_in_comandi("ciccio", c, 512);           /* tʃ i tʃː o: anche la geminata (la chiusura e' lunga) */
+        for (i = 0; i < n && c[i].id != variante("tʃː", "i", "ʃ")->id; i++) ;
+        CONTROLLA(i + 1 < n && c[i + 1].id == sho->id && c[i + 1].nfr == nsho);
+    }
     n = testo_in_comandi("Ciao. Come stai?", c, 512);
     CONTROLLA(conta_pause(c, n) == 4);
     c[10].id = 123;

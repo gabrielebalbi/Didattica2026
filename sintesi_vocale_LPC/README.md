@@ -127,13 +127,20 @@ Block design `sistema`, aperto nella GUI di Vivado:
 | `0x8` STATO | R | bit 0 = occupato, 1 = FIFO piena, 2 = FIFO vuota, 24..16 = posti liberi, 29..28 = guadagno |
 | `0xC` CTRL | W | bit 0 = stop (svuota la FIFO e zittisce). Bit 15 = 1 imposta il guadagno ai bit 9..8: 0..3 = ×1, ×2, ×4, ×8, saturato |
 
-Risorse: 6132 LUT (29%), 25 BRAM. Timing a 50 MHz chiuso con WNS +3,7 ns.
+Risorse: 6130 LUT (29%), 25 BRAM. Timing a 50 MHz chiuso con WNS +3,2 ns.
 
 ### Collegamenti
 
+L'audio esce solo su **pio26** (R3, 16 mA); massa su GND (pin 25). La periferica ha anche
+l'uscita invertita `audio_n`, ma non è portata su un pin.
+
 - **Con l'LM386:** come nella versione RTL, pio26 tramite un condensatore in serie.
-- **Con un buzzer passivo:** tra **pio26 e pio27**. Su pio27 c'è il PDM invertito, quindi il
-  buzzer vede il doppio dell'escursione (+6 dB). Si può anche collegare tra pio26 e GND.
+- **Con una cassa preamplificata (ingresso linea):** provata con una Trust SoundWave 80 3D Plus,
+  pio26 → condensatore da 10 µF in serie (+ verso il Cmod) → ingresso della cassa. Il PDM arriva
+  a 3,3 V picco-picco, più di un livello di linea: meglio tenere basso il guadagno digitale e
+  regolare il volume sulla cassa. Consigliato, non ancora provato: partitore con filtro
+  10 kΩ in serie, 2,2 kΩ ∥ 10 nF verso GND (≈ 0,6 V picco-picco, taglio a ≈ 9 kHz), poi 1 µF
+  verso la cassa.
 
 ### Software (`mb/sw/src`)
 
@@ -144,7 +151,7 @@ La catena dal testo all'audio è in C puro, testabile anche sul PC:
 | `testo.c` | normalizzazione: UTF-8/Latin-1, apostrofi, numeri in lettere, sigle compitate |
 | `accento.c`, `pronuncia.c` | accento (lessico, parole funzionali, regole) e regole di pronuncia dell'italiano |
 | `contesto.c` | scelta della variante di contesto di ogni allofono |
-| `prosodia.c` | durate e pitch, comprese le domande, con le stesse formule del modello Python |
+| `prosodia.c` | durate e pitch, comprese le domande, con le stesse formule del modello Python; c dolce = `tʃ` + fruscio di `ʃ` |
 | `riga.c` | lettura della riga digitata, con eco e backspace anche su caratteri UTF-8 |
 | `allofoni_tab.c` | **generato**: etichette, id e durate delle 204 voci della tabella |
 | `lpc_drv.c`, `voce.c` | driver della periferica e funzioni per gli esercizi |
@@ -159,6 +166,14 @@ parla_e_scrivi("Piacere di conoscerti %s\r\n", nome); // printf completo
 scrivi("...");  parla("...");                          // solo UART / solo voce
 aspetta_silenzio();  volume(0..3);
 ```
+
+**C dolce.** Nella tabella `tʃ` è quasi solo la chiusura (2 frame di fruscio debolissimo) e
+"ciao" si sentiva come "Carol" o "No". Per questo `prosodia.c`, e allo stesso modo
+`tools/valuta.py`, dopo `tʃ` o `tʃː` aggiungono `ʃ` letto in 0,4 della sua durata (≈ 70 ms):
+chiusura e fruscio formano l'affricata vera. Sulla sintesi bit-true Whisper (faster-whisper,
+modelli small e medium) passa da "Ehi, come ti chiami?" a "Ciao, come ti chiami?". Registrando
+la cassa con il microfono del laptop, la "c" ora si sente, ma tra "a" e "o" Whisper sente
+ancora una consonante ("Chiaro"): è una prova ancora aperta.
 
 Una parola tutta maiuscola, di almeno due lettere, viene letta come sigla, lettera per lettera
 (CPU → "ci pi u"). Per farla leggere come parola si chiama `parla()` con la grafia voluta: in

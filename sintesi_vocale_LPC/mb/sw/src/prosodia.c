@@ -3,7 +3,10 @@
  *   - f0 scende da 250 a 200 Hz lungo la frase (declinazione);
  *   - la vocale accentata dura 1,5 volte ed e' 25 Hz piu' acuta;
  *   - nelle domande l'ultima parola risale da 205 fino a 300 Hz;
- *   - pausa di 2 frame all'inizio, 4 alla fine, 3 per ogni virgola ('_').
+ *   - pausa di 2 frame all'inizio, 4 alla fine, 3 per ogni virgola ('_');
+ *   - c dolce: dopo tʃ (o tʃː) si aggiunge ʃ letto in FRUSCIO_TS della sua durata. In tabella
+ *     tʃ e' quasi solo la chiusura (2 frame di fruscio debole) e "ciao" si sentiva "Carol":
+ *     chiusura + fruscio di ʃ e' l'affricata vera.
  * Comando: id variante, n frame = L*durata, passo Q8 = L*256/n, periodo Q8 = 8000/f0*256.
  */
 #include <math.h>
@@ -11,6 +14,7 @@
 #include "voce_testo.h"
 
 #define MAX_TOKEN 256
+#define FRUSCIO_TS 0.4      /* durata del fruscio ʃ dopo tʃ, frazione della durata in tabella */
 
 long arrotonda(double x)
 {
@@ -36,7 +40,7 @@ int token_in_comandi(const char *tok, int domanda, lpc_cmd_t *cmd, int max)
 {
     static char copia[2048];
     static char *t[MAX_TOKEN];
-    static nota_t seq[MAX_TOKEN + 2];
+    static nota_t seq[2 * MAX_TOKEN + 2];      /* ogni token puo' diventare due note (tʃ ʃ) */
     int nt = 0, ns = 0, ultima = -1, i, nc = 0;
     char *p;
 
@@ -66,6 +70,10 @@ int token_in_comandi(const char *tok, int domanda, lpc_cmd_t *cmd, int max)
         seq[ns].durata = strcmp(seq[ns].lab, "_") == 0 ? 3 : (acc ? 1.5 : 1.0);
         seq[ns].f0 = f0 + (acc ? 25 : 0);
         ns++;
+        if (strcmp(seq[ns - 1].lab, "tʃ") == 0 || strcmp(seq[ns - 1].lab, "tʃː") == 0) {
+            strcpy(seq[ns].lab, "ʃ"); seq[ns].durata = FRUSCIO_TS; seq[ns].f0 = seq[ns - 1].f0;
+            ns++;
+        }
     }
     strcpy(seq[ns].lab, "_"); seq[ns].durata = 4; seq[ns].f0 = 200; ns++;
 

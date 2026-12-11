@@ -47,6 +47,9 @@ def dtw_mcd(a, b):
     return 10 / np.log(10) * C[n, m] / L[n, m]
 
 
+FRUSCIO_TS = 0.4   # durata del fruscio ʃ dopo tʃ, frazione della durata in tabella
+
+
 def sequenza(tab, testo=FRASE, domanda=True):
     tok = testo.split()
     ultima = max(i for i, t in enumerate(tok) if t in ("|", "_"))
@@ -59,6 +62,8 @@ def sequenza(tab, testo=FRASE, domanda=True):
         if domanda and i > ultima:
             f0 = 205 + 95 * (i - ultima) / (len(tok) - ultima)
         seq.append((lab, 3 if lab == "_" else (1.5 if acc else 1.0), f0 + (25 if acc else 0)))
+        if lab in ("tʃ", "tʃː"):                 # c dolce: chiusura + fruscio di ʃ (vedi prosodia.c)
+            seq.append(("ʃ", FRUSCIO_TS, seq[-1][2]))
     return [("_", 2, 250)] + seq + [("_", 4, 200)]
 
 
